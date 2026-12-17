@@ -1,0 +1,9 @@
+{
+  "appId": "com.kisisel.mutfakstok",
+  "appName": "Mutfak Stok",
+  "webDir": "www",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_notify", "iconColor": "#1F6B40" }
+  }
+}

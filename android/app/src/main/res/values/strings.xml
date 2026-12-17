@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mutfak Stok</string>
+    <string name="title_activity_main">Mutfak Stok</string>
+    <string name="package_name">com.kisisel.mutfakstok</string>
+    <string name="custom_url_scheme">com.kisisel.mutfakstok</string>
+</resources>
