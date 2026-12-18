@@ -1,0 +1,65 @@
+name: APK derle
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Android lisanslarini kabul et
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Bagimliliklari kur
+        run: npm ci
+
+      - name: Mantik testleri
+        run: npm test
+
+      - name: Web katmanini derle
+        run: npm run build
+
+      - name: Android projesine aktar
+        run: npx cap sync android
+
+      - name: APK uret
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: APK dosyasini hazirla
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MutfakStok.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MutfakStok-apk
+          path: MutfakStok.apk
+
+      - name: Surum sayfasina yukle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete son-surum --cleanup-tag --yes || true
+          gh release create son-surum MutfakStok.apk \
+            --title "Mutfak Stok (son sürüm)" \
+            --notes "Telefonda bu sayfadan MutfakStok.apk dosyasını indirip kur." \
+            --target "${{ github.sha }}"
