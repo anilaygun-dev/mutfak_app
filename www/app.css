@@ -23,11 +23,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{min-height:44px;padding:0 13px;border-radius:22px;border:1px solid var(--bd);background:var(--card);color:var(--ink);font-size:14px;font-weight:500}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.pill{padding:4px 10px;border-radius:12px;font-size:13px;font-weight:700;white-space:nowrap}
+.pill{padding:4px 10px;border-radius:12px;font-size:13px;font-weight:700;white-space:nowrap;min-width:74px;text-align:center;flex-shrink:0}
 .p-var{background:var(--gl);color:var(--gd)}.p-low{background:var(--amber);color:var(--amberink)}.p-out{background:var(--red);color:var(--redink)}.p-x{background:var(--chipx);color:var(--muted)}
 .step{display:flex;align-items:center;gap:6px}
 .step button{width:44px;height:44px;border-radius:22px;border:1px solid var(--bd);background:var(--card);color:var(--ink);font-size:22px;line-height:1}
-.step b{min-width:32px;text-align:center;font-size:17px}
+.step b{min-width:52px;text-align:center;font-size:17px;white-space:nowrap}
 .seg{display:flex;gap:6px}
 .seg button{min-height:44px;padding:0 10px;border-radius:22px;border:1px solid var(--bd);background:var(--card);color:var(--ink);font-size:13px;font-weight:500}
 .seg button.on.var{background:var(--g);color:var(--onG);border-color:var(--g)}.seg button.on.low{background:#E0A526;border-color:#E0A526;color:#2B1D00}.seg button.on.out{background:#B3261E;border-color:#B3261E;color:#fff}
