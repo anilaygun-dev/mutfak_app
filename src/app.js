@@ -24,6 +24,7 @@ function persist() {
 async function refreshNotif() {
   const s = S.settings, on = s.onboarded;
   U.notifResult = await N.scheduleWeekly({ id: 1, on: s.notifOn && on, day: s.notifDay, min: s.notifMin, title: 'Mutfak Stok', body: L.notifBody(S.items, S.extras), open: 'buy' });
+  await N.scheduleExpiries(on && s.expOn !== false ? L.expiryAlerts(S.items, Date.now()) : []);
   await N.scheduleWeekly({ id: 3, on: s.checkOn && on, day: s.checkDay, min: s.checkMin, title: 'Haftalık kontrol', body: L.CHECK_NOTIF_BODY, open: 'check' });
 }
 function applyView() {
@@ -77,6 +78,12 @@ function vOnboard() {
   </div></div>`;
 }
 
+function expiryBanner() {
+  const l = L.expiringSoon(S.items, Date.now());
+  if (!l.length) return '';
+  return `<div class="warn"><b>Son kullanma yaklaşıyor</b><div style="margin-top:4px">${l.map((x) => esc(x.name) + ': ' + esc(x.label.replace('SKT ', ''))).join(' · ')}</div></div>`;
+}
+
 function backupBanner() {
   const st = S.settings;
   if (!S.items.length || !st.onboarded || !L.backupDue(st.lastBackupAt) || Date.now() < (st.backupSnoozeUntil || 0)) return '';
@@ -92,10 +99,12 @@ function vFridge() {
     const right = i.count
       ? `${stepper('qty', i.id, q(i.qty))}`
       : `<div class="seg">${['var', 'low', 'out'].map((s) => `<button class="${s} ${i.st === s ? 'on' : ''}" data-act="status" data-id="${i.id}" data-s="${s}">${s === 'var' ? 'Var' : s === 'low' ? 'Azalıyor' : 'Bitti'}</button>`).join('')}</div>`;
-    return `<div class="card"><div class="row"><button class="grow" style="text-align:left;border:0;background:transparent;padding:0" data-act="edit" data-id="${i.id}"><div class="name">${esc(i.name)}</div><div class="sub">${esc(i.place)}${i.count ? ' · ' + q(i.qty) + ' ' + esc(unitTxt(i)) + ' · hedef ' + q(i.target) + ' · min ' + q(i.min) : ''}</div></button>${i.count ? pill(i.st) : ''}</div><div class="row" style="min-height:52px;justify-content:flex-end">${right}</div></div>`;
+    const ex = L.expiryInfo(i, Date.now());
+    const exPill = ex && ex.level !== 'ok' ? `<span class="pill ${ex.level === 'expired' ? 'p-out' : 'p-low'}">${esc(ex.label)}</span>` : '';
+    return `<div class="card"><div class="row"><button class="grow" style="text-align:left;border:0;background:transparent;padding:0" data-act="edit" data-id="${i.id}"><div class="name">${esc(i.name)}</div><div class="sub">${esc(i.place)}${i.count ? ' · ' + q(i.qty) + ' ' + esc(unitTxt(i)) + ' · hedef ' + q(i.target) + ' · min ' + q(i.min) : ''}${ex && ex.level === 'ok' ? ' · ' + esc(ex.label) : ''}</div></button>${exPill}${i.count ? pill(i.st) : ''}</div><div class="row" style="min-height:52px;justify-content:flex-end">${right}</div></div>`;
   }).join('') || '<div class="card sub">Burada ürün yok.</div>';
   return `<div class="screen"><div class="head"><div class="row" style="min-height:44px"><h1 class="grow">Buzdolabım</h1><button class="chip" data-act="go" data-tab="settings" aria-label="Ayarlar">⚙️</button><button class="chip on" data-act="add">+ Ürün</button></div><p>${nVar} var · ${nLow} azalıyor · ${nOut} bitti</p></div>
-  <div class="body">${backupBanner()}<div class="row" style="min-height:48px;gap:8px"><button class="btn2" data-act="bc-open" data-mode="add" data-from="fridge">▥ Barkodla ekle</button><button class="btn2" data-act="bc-open" data-mode="remove" data-from="fridge">▥ Barkodla çıkar</button></div><div class="chips">${['Tümü', ...PLACES].map((p) => `<button class="chip ${U.place === p ? 'on' : ''}" data-act="place" data-p="${p}">${p}</button>`).join('')}</div>${rows}</div>
+  <div class="body">${expiryBanner()}${backupBanner()}<div class="row" style="min-height:48px;gap:8px"><button class="btn2" data-act="bc-open" data-mode="add" data-from="fridge">▥ Barkodla ekle</button><button class="btn2" data-act="bc-open" data-mode="remove" data-from="fridge">▥ Barkodla çıkar</button></div><div class="chips">${['Tümü', ...PLACES].map((p) => `<button class="chip ${U.place === p ? 'on' : ''}" data-act="place" data-p="${p}">${p}</button>`).join('')}</div>${rows}</div>
   <div class="foot"><button class="btn" data-act="check-start">Haftalık kontrol</button></div></div>`;
 }
 
@@ -170,6 +179,7 @@ function vNotif() {
     <div class="card"><div class="row"><span class="grow"><b>Haftalık kontrol hatırlatması</b><div class="sub">Buzdolabını saymayı unutma. Tüketim önerileri bu sayıma dayanır.</div></span>${sw('chk-toggle', s.checkOn, 'Kontrol hatırlatması')}</div>
       <div class="chips" style="margin-top:8px">${L.DAYS_SHORT.map((d, i) => `<button class="chip ${s.checkDay === i ? 'on' : ''}" data-act="chk-day" data-i="${i}">${d}</button>`).join('')}</div>
       <div class="step" style="margin-top:10px"><button data-act="chk-t-" aria-label="30 dk geri">−</button><b style="min-width:70px">${L.fmtTime(s.checkMin)}</b><button data-act="chk-t+" aria-label="30 dk ileri">+</button></div></div>
+    <div class="card"><div class="row"><span class="grow"><b>Son kullanma uyarısı</b><div class="sub">Tarihi girilen ürünler için, bitmesine 2 gün kala sabah 09:00'da bildirim gelir.</div></span>${sw('exp-toggle', s.expOn !== false, 'Son kullanma uyarısı')}</div></div>
     <button class="btn2" data-act="notif-test">5 saniye sonra deneme bildirimi gönder</button>
     ${U.notifResult && U.notifResult.ok === false ? `<div class="err">Bildirim kurulamadı${U.notifResult.reason === 'izin' ? ': bildirim izni verilmemiş. Telefon ayarlarından Mutfak Stok için bildirimlere izin ver.' : '.'}</div>` : ''}
     <div class="sub">Bildirim, uygulamayı en son kullandığındaki eksikleri gösterir. Dokununca güncel liste açılır.</div>
@@ -211,6 +221,7 @@ function vEdit() {
   <div class="body">
     <div class="card"><div class="sub" style="margin-bottom:6px">Ürün adı</div><input type="text" id="editName" value="${esc(e.name)}" data-in="editName" placeholder="Örn. Süt"></div>
     <div class="card"><div class="sub" style="margin-bottom:6px">Nerede duruyor?</div><div class="chips">${PLACES.map((p) => `<button class="chip ${e.place === p ? 'on' : ''}" data-act="e-place" data-p="${p}">${p}</button>`).join('')}</div></div>
+    <div class="card"><div class="sub" style="margin-bottom:6px">Son kullanma tarihi (isteğe bağlı)</div><div class="row" style="min-height:48px"><input type="date" id="editExp" data-in="editExp" value="${esc(e.expiry || '')}" aria-label="Son kullanma tarihi"><button class="chip" data-act="e-exp-clear">Temizle</button></div></div>
     <div class="card"><div class="row"><span class="grow">Sayılabilir (adet, şişe, kap…)</span>${sw('e-count', e.count, 'Sayılabilir')}</div></div>
     ${e.count ? `<div class="card"><div class="sub" style="margin-bottom:6px">Birim (kilogram ve litrede yarım adımlarla)</div><div class="chips" style="margin-bottom:8px">${[...L.UNITS, ...(L.UNITS.includes(e.unit) ? [] : [e.unit])].map((u) => `<button class="chip ${e.unit === u ? 'on' : ''}" data-act="e-unit" data-u="${esc(u)}">${esc(u)}</button>`).join('')}</div><div class="row"><span class="grow">Hedef miktar</span>${stepper('e-target', 0, q(e.target))}</div><div class="row"><span class="grow">Minimum (altında listeye girer)</span>${stepper('e-min', 0, q(e.min))}</div></div>` : '<div class="sub">Sayılamayan ürünlerde Var / Azalıyor / Bitti seçilir.</div>'}
   </div>
@@ -286,7 +297,9 @@ function vBarcode() {
   } else {
     const typed = N.isNative() ? '' : `<div class="card"><div class="sub" style="margin-bottom:6px">Deneme: barkod numarasını yaz (telefonda kamera okur)</div><div class="row" style="min-height:48px"><input type="text" inputmode="numeric" id="bcTypedIn" data-in="bcTyped" value="${esc(U.bcTyped)}" placeholder="8690504000012"><button class="chip on" data-act="bc-typed">Oku</button></div></div>`;
     const log = b.log.length ? `<div class="card"><div style="font-size:14px;font-weight:700;margin-bottom:4px">Bu oturumda</div>${b.log.map((l) => `<div class="row" style="min-height:40px"><span class="grow">${esc(l)}</span></div>`).join('')}</div>` : '';
-    main = `${err}<button class="mic ${add ? '' : 'live'}" data-act="bc-scan" style="width:140px;height:140px;border-radius:70px">▥<br>Barkodu<br>okut</button>${typed}${log}`;
+    const nrow = `<div class="card"><div class="row" style="min-height:52px"><span class="grow">Kaç adet?<div class="sub">Aynı ürünü birden fazla aldıysan ya da kullandıysan. Sayılmayan üründe etkisi yok.</div></span>${stepper('bc-n', 0, b.n)}</div></div>`;
+    const exp = b.last && add ? `<div class="card"><div class="name">${esc(b.last.name)}: son kullanma tarihi</div><div class="sub" style="margin-bottom:8px">İsteğe bağlı. Tarihe yaklaşınca haber verilir.</div><div class="row" style="min-height:48px"><input type="date" id="bcExp" data-in="bcExp" value="${esc(U.bcExp || '')}" aria-label="Son kullanma tarihi"><button class="chip on" data-act="bc-exp-save">Kaydet</button><button class="chip" data-act="bc-exp-skip" aria-label="Geç">✕</button></div></div>` : '';
+    main = `${err}${exp}${nrow}<button class="mic ${add ? '' : 'live'}" data-act="bc-scan" style="width:140px;height:140px;border-radius:70px">▥<br>Barkodu<br>okut</button>${typed}${log}`;
   }
   const seg = `<div class="chips" style="margin-bottom:4px"><button class="chip ${add ? 'on' : ''}" data-act="bc-mode" data-mode="add">➕ Ekle</button><button class="chip ${add ? '' : 'on'}" data-act="bc-mode" data-mode="remove">➖ Çıkar</button></div>`;
   return `<div class="screen">${head('Barkod okut', add ? 'Aldığın ürünün barkodunu okut: stoğa eklenir.' : 'Kullandığın ürünün barkodunu okut: stoktan düşer.')}<div class="body">${seg}${main}</div><div class="foot"><button class="btn2" data-act="bc-close">Bitti</button></div></div>`;
@@ -294,11 +307,12 @@ function vBarcode() {
 
 function bcApply(id, code) {
   const snap = snapshot();
-  const r = L.applyBarcode(S.items, id, U.bc.mode);
+  const r = L.applyBarcode(S.items, id, U.bc.mode, U.bc.n);
   S.items = r.items; S.menu = null; persist();
-  U.bc.unknown = null; U.bc.err = null;
+  U.bc.unknown = null; U.bc.err = null; U.bc.n = 1;
   if (r.changed) {
     U.bc.log.unshift(r.label);
+    if (U.bc.mode === 'add') { const it = itemBy(id); U.bc.last = { id: it.id, name: it.name }; U.bcExp = it.expiry || ''; } else U.bc.last = null;
     render();
     snackShow(r.label, () => { restore(snap); U.bc.log.shift(); render(); });
   } else { render(); snackShow(r.label); }
@@ -313,11 +327,18 @@ function bcHandle(raw) {
 
 const VIEWS = { onboard: vOnboard, fridge: vFridge, buy: vBuy, shop: vShop, menu: vMenu, settings: vSettings, notif: vNotif, check: vCheck, insights: vInsights, match: vMatch, edit: vEdit, voice: vVoice, scan: vScan, barcode: vBarcode };
 
+let lastTab = null;
 function render() {
   applyView();
   const app = document.getElementById('app');
   const showNav = !['onboard', 'edit', 'voice', 'scan', 'check', 'barcode'].includes(U.tab);
+  // Ayni ekranda yeniden cizerken kaydirma konumu korunur (aksi halde liste basa atlar).
+  const prev = app.querySelector('.body');
+  const keep = prev && lastTab === U.tab ? prev.scrollTop : 0;
   app.innerHTML = VIEWS[U.tab]() + (showNav ? nav() : '');
+  const cur = app.querySelector('.body');
+  if (cur && keep) cur.scrollTop = keep;
+  lastTab = U.tab;
   renderSnack();
   document.body.dataset.tab = U.tab;
 }
@@ -371,10 +392,11 @@ const ACTIONS = {
   go: (d) => { if (d.tab === 'buy' || d.tab === 'fridge') U.scan = null; go(d.tab); },
   place: (d) => { U.place = d.p; render(); },
   'qty-': (d) => { upd(d.id, (i) => ({ ...i, qty: Math.max(0, L.r2(i.qty - L.stepOf(i))), owed: 0 })); persist(); render(); },
-  'qty+': (d) => { upd(d.id, (i) => { const n = L.r2(i.qty + L.stepOf(i)); return { ...i, qty: n, weekStart: Math.max(i.weekStart, n), owed: 0 }; }); persist(); render(); },
-  status: (d) => { upd(d.id, (i) => ({ ...i, status: d.s })); persist(); render(); },
-  add: () => go('edit', { edit: { id: null, name: '', place: 'Buzdolabı', count: true, unit: 'adet', target: 6, min: 3 } }),
-  edit: (d) => { const i = itemBy(d.id); go('edit', { edit: { id: i.id, name: i.name, place: i.place, count: i.count, unit: i.unit, target: i.target || 6, min: i.min != null ? i.min : 3 } }); },
+  'qty+': (d) => { upd(d.id, (i) => { const n = L.r2(i.qty + L.stepOf(i)); return { ...i, qty: n, weekStart: Math.max(i.weekStart, n), owed: 0, expiry: L.freshExpiry(i) }; }); persist(); render(); },
+  status: (d) => { upd(d.id, (i) => ({ ...i, status: d.s, expiry: d.s === 'var' ? L.freshExpiry(i) : i.expiry })); persist(); render(); },
+  add: () => go('edit', { edit: { id: null, name: '', place: 'Buzdolabı', count: true, unit: 'adet', target: 6, min: 3, expiry: '' } }),
+  edit: (d) => { const i = itemBy(d.id); go('edit', { edit: { id: i.id, name: i.name, place: i.place, count: i.count, unit: i.unit, target: i.target || 6, min: i.min != null ? i.min : 3, expiry: i.expiry || '' } }); },
+  'e-exp-clear': () => { U.edit.expiry = ''; render(); },
   'e-place': (d) => { U.edit.place = d.p; render(); },
   'e-count': () => { U.edit.count = !U.edit.count; render(); },
   'e-unit': (d) => { U.edit.unit = d.u; render(); },
@@ -387,9 +409,9 @@ const ACTIONS = {
     if (!name) { snackShow('Ürün adını yaz'); return; }
     if (e.id == null) {
       if (S.items.some((i) => L.normalize(i.name) === L.normalize(name))) { snackShow('Bu ürün zaten var'); return; }
-      S.items = [...S.items, L.newItem({ id: L.nextId(S.items), name: L.titleCase(name), place: e.place, count: e.count, unit: e.unit, target: e.count ? e.target : 0, min: e.min })];
+      S.items = [...S.items, L.newItem({ id: L.nextId(S.items), name: L.titleCase(name), place: e.place, count: e.count, unit: e.unit, target: e.count ? e.target : 0, min: e.min, expiry: L.normExpiry(e.expiry) || null })];
     } else {
-      upd(e.id, (i) => ({ ...i, name: L.titleCase(name), place: e.place, count: e.count, unit: e.unit || 'adet', target: e.count ? e.target : 0, min: e.count ? e.min : 0, qty: e.count ? (i.count ? i.qty : e.target) : 0, weekStart: e.count ? (i.count ? i.weekStart : e.target) : 0 }));
+      upd(e.id, (i) => ({ ...i, name: L.titleCase(name), place: e.place, count: e.count, unit: e.unit || 'adet', target: e.count ? e.target : 0, min: e.count ? e.min : 0, expiry: L.normExpiry(e.expiry) || null, qty: e.count ? (i.count ? i.qty : e.target) : 0, weekStart: e.count ? (i.count ? i.weekStart : e.target) : 0 }));
     }
     persist(); go('fridge'); snackShow('Kaydedildi');
   },
@@ -435,6 +457,7 @@ const ACTIONS = {
   'notif-day': (d) => { S.settings.notifDay = parseInt(d.i, 10); persist(); render(); },
   'notif-t-': () => { S.settings.notifMin = (S.settings.notifMin - 30 + 1440) % 1440; persist(); render(); },
   'notif-t+': () => { S.settings.notifMin = (S.settings.notifMin + 30) % 1440; persist(); render(); },
+  'exp-toggle': () => { S.settings.expOn = S.settings.expOn === false; persist(); render(); },
   'chk-toggle': () => { S.settings.checkOn = !S.settings.checkOn; persist(); render(); },
   'chk-day': (d) => { S.settings.checkDay = parseInt(d.i, 10); persist(); render(); },
   'chk-t-': () => { S.settings.checkMin = (S.settings.checkMin - 30 + 1440) % 1440; persist(); render(); },
@@ -457,9 +480,17 @@ const ACTIONS = {
     else { go(U.voice.from === 'shop' ? 'shop' : 'fridge'); snackShow(r.changed.length + ' ürün güncellendi', () => restore(snap)); }
   },
   // barkod
-  'bc-open': (d) => { U.bc = { mode: d.mode === 'remove' ? 'remove' : 'add', log: [], unknown: null, err: null, from: d.from || 'fridge' }; U.bcTyped = ''; go('barcode'); },
+  'bc-open': (d) => { U.bc = { mode: d.mode === 'remove' ? 'remove' : 'add', log: [], unknown: null, err: null, from: d.from || 'fridge', n: 1, last: null }; U.bcExp = ''; U.bcTyped = ''; go('barcode'); },
   'bc-close': () => { const f = U.bc && U.bc.from; U.bc = null; go(f === 'shop' ? 'shop' : 'fridge'); },
-  'bc-mode': (d) => { U.bc.mode = d.mode === 'remove' ? 'remove' : 'add'; render(); },
+  'bc-mode': (d) => { U.bc.mode = d.mode === 'remove' ? 'remove' : 'add'; U.bc.last = null; render(); },
+  'bc-n-': () => { U.bc.n = Math.max(1, U.bc.n - 1); render(); },
+  'bc-n+': () => { U.bc.n = Math.min(99, U.bc.n + 1); render(); },
+  'bc-exp-save': () => {
+    const e = L.normExpiry(U.bcExp), l = U.bc.last;
+    if (!e || !l) { snackShow('Tarihi seç'); return; }
+    upd(l.id, (i) => ({ ...i, expiry: e })); U.bc.last = null; persist(); render(); snackShow(l.name + ': ' + L.fmtDate(e) + ' kaydedildi');
+  },
+  'bc-exp-skip': () => { U.bc.last = null; render(); },
   'bc-scan': async () => {
     U.bc.err = null;
     try { const c = await N.scanBarcode(); if (c) bcHandle(c); else render(); }
@@ -547,13 +578,15 @@ document.addEventListener('input', (e) => {
   else if (k === 'bcPick') { U.bcPick = v; render(); }
   else if (k === 'editName') U.edit.name = v;
   else if (k === 'editUnit') U.edit.unit = v;
+  else if (k === 'editExp') U.edit.expiry = v;
+  else if (k === 'bcExp') U.bcExp = v;
   else if (k === 'pick') U.pendingPick[e.target.dataset.k] = e.target.value;
 });
 document.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.in === 'pick') U.pendingPick[e.target.dataset.k] = e.target.value; });
 
 N.onNotificationTap((open) => {
   U.scan = null;
-  if (open === 'check' && S.items.length) { S.checkIdx = 0; U.checkQty = null; go('check'); } else go('buy');
+  if (open === 'check' && S.items.length) { S.checkIdx = 0; U.checkQty = null; go('check'); } else if (open === 'fridge') go('fridge'); else go('buy');
 });
 N.onBack(() => {
   if (['fridge', 'onboard'].includes(U.tab)) N.exitApp();
