@@ -165,3 +165,21 @@ export async function scanBarcode() {
     return ''; // kullanici vazgecti
   }
 }
+
+// Son kullanma uyarilari: tek seferlik bildirimler (kimlik >= 1000). Eskileri silip yenilerini kurar.
+export async function scheduleExpiries(list) {
+  if (!isNative()) { window.__expSched = list; return { ok: true, web: true }; }
+  try {
+    const pend = await LocalNotifications.getPending();
+    const old = (pend.notifications || []).filter((n) => n.id >= 1000).map((n) => ({ id: n.id }));
+    if (old.length) await LocalNotifications.cancel({ notifications: old });
+    if (!list.length) return { ok: true };
+    let p = await LocalNotifications.checkPermissions();
+    if (p.display !== 'granted') p = await LocalNotifications.requestPermissions();
+    if (p.display !== 'granted') return { ok: false, reason: 'izin' };
+    await LocalNotifications.schedule({
+      notifications: list.map((a) => ({ id: a.id, title: a.title, body: a.body, schedule: { at: new Date(a.at), allowWhileIdle: true }, extra: { open: 'fridge' } }))
+    });
+    return { ok: true };
+  } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+}

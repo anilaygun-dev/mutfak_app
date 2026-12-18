@@ -140,7 +140,7 @@ export function newItem(p) {
     target, unit: p.unit || 'adet',
     weekStart: count ? (p.qty != null ? p.qty : target) : 0,
     min: count ? (p.min != null ? p.min : defaultMin(target)) : 0,
-    status: p.status || 'var', hist: p.hist || [], owed: 0, aliases: []
+    status: p.status || 'var', hist: p.hist || [], owed: 0, aliases: [], expiry: p.expiry || null
   };
 }
 
@@ -218,9 +218,9 @@ export function commitShopping(items, extras, checked, bought) {
       const got = bought[it.id] != null ? bought[it.id] : need;
       if (got < need) partial = true;
       const qty = r2(it.qty + got);
-      return { ...it, qty, weekStart: qty, owed: Math.max(0, r2(need - got)), status: 'var' };
+      return { ...it, qty, weekStart: qty, owed: Math.max(0, r2(need - got)), status: 'var', expiry: freshExpiry(it) };
     }
-    return { ...it, status: 'var', owed: 0 };
+    return { ...it, status: 'var', owed: 0, expiry: freshExpiry(it) };
   });
   const rest = extras.filter((e) => !checked[e.id]);
   return { items: out, extras: rest, partial };
@@ -422,26 +422,83 @@ export function normBarcode(code) {
   return s.length >= 4 && s.length <= 40 ? s : '';
 }
 
-// mode: 'add' | 'remove'. Sayilan urunde adim kadar, sayilamayanda durum degisir.
-export function applyBarcode(items, id, mode) {
+// mode: 'add' | 'remove'. n: adet (sayilan urunde n adim). Sayilamayan urunde durum degisir.
+export function applyBarcode(items, id, mode, n = 1) {
   const it = items.find((x) => String(x.id) === String(id));
   if (!it) return { items, label: '', changed: false };
+  const times = Math.max(1, Math.min(99, Math.floor(Number(n)) || 1));
   let next = it, label = '', changed = true;
   if (it.count) {
-    const s = stepOf(it);
+    const s = stepOf(it), amount = r2(s * times);
     if (mode === 'add') {
-      const n = r2(it.qty + s);
-      next = { ...it, qty: n, weekStart: Math.max(it.weekStart, n), owed: 0 };
-      label = it.name + ' +' + fmtQty(s);
+      const q = r2(it.qty + amount);
+      next = { ...it, qty: q, weekStart: Math.max(it.weekStart, q), owed: 0, expiry: freshExpiry(it) };
+      label = it.name + ' +' + fmtQty(amount);
     } else if (it.qty <= 0) { changed = false; label = it.name + ' zaten bitti'; }
-    else { next = { ...it, qty: Math.max(0, r2(it.qty - s)), owed: 0 }; label = it.name + ' −' + fmtQty(s); }
+    else { const take = Math.min(it.qty, amount); next = { ...it, qty: Math.max(0, r2(it.qty - take)), owed: 0 }; label = it.name + ' −' + fmtQty(take); }
   } else {
     const cur = it.status || 'var';
     if (mode === 'add') {
       if (cur === 'var') { changed = false; label = it.name + ' zaten var'; }
-      else { next = { ...it, status: 'var' }; label = it.name + ': Var'; }
+      else { next = { ...it, status: 'var', expiry: freshExpiry(it) }; label = it.name + ': Var'; }
     } else if (cur === 'out') { changed = false; label = it.name + ' zaten bitti'; }
     else { const st = cur === 'var' ? 'low' : 'out'; next = { ...it, status: st }; label = it.name + ': ' + (st === 'low' ? 'Azalıyor' : 'Bitti'); }
   }
   return { items: changed ? items.map((x) => (x === it ? next : x)) : items, label, changed };
+}
+
+// ---------- son kullanma tarihi (SKT) ----------
+export const SOON_DAYS = 3;
+const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+
+// 'YYYY-MM-DD' gecerliyse aynisini, degilse '' doner.
+export function normExpiry(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s == null ? '' : s).trim());
+  if (!m) return '';
+  const y = +m[1], mo = +m[2], d = +m[3], dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d && y >= 2000 && y <= 2100 ? m[0] : '';
+}
+export function fmtDate(iso) { const e = normExpiry(iso); return e ? +e.slice(8) + ' ' + MONTHS[+e.slice(5, 7) - 1] : ''; }
+
+// Bugunden SKT'ye kalan gun (yerel takvim gunu). Gecmisse negatif. Tarih yoksa null.
+export function daysLeft(expiry, now = Date.now()) {
+  const e = normExpiry(expiry);
+  if (!e) return null;
+  const n = new Date(now), today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate());
+  return Math.round((Date.UTC(+e.slice(0, 4), +e.slice(5, 7) - 1, +e.slice(8)) - today) / 86400000);
+}
+
+// Bitmis urunun SKT'si anlamsizdir: yeniden stok girince eskisi silinir.
+export function freshExpiry(it) { return statusOf(it) === 'out' ? null : (it.expiry || null); }
+
+export function expiryInfo(it, now = Date.now()) {
+  const days = daysLeft(it.expiry, now);
+  if (days == null || statusOf(it) === 'out') return null;
+  const level = days < 0 ? 'expired' : days <= SOON_DAYS ? 'soon' : 'ok';
+  const label = days < 0 ? 'SKT geçti' : days === 0 ? 'SKT bugün' : days === 1 ? 'SKT yarın' : level === 'soon' ? 'SKT ' + days + ' gün' : 'SKT ' + fmtDate(it.expiry);
+  return { days, level, label };
+}
+
+// Tarihi yaklasan ya da gecen urunler, en yakin once.
+export function expiringSoon(items, now = Date.now()) {
+  return items.map((it) => ({ it, info: expiryInfo(it, now) })).filter((x) => x.info && x.info.level !== 'ok')
+    .sort((a, b) => a.info.days - b.info.days).map((x) => ({ id: x.it.id, name: x.it.name, days: x.info.days, label: x.info.label }));
+}
+
+// Her urun icin tek bildirim: SKT'den 2, 1 ya da 0 gun once saat 09:00'dan, gelecekte olan ilki.
+export function expiryAlerts(items, now = Date.now(), hour = 9) {
+  const out = [];
+  for (const it of items) {
+    const info = expiryInfo(it, now), idn = Number(it.id);
+    if (!info || info.days < 0 || !Number.isFinite(idn)) continue;
+    const e = normExpiry(it.expiry);
+    for (const off of [2, 1, 0]) {
+      const at = new Date(+e.slice(0, 4), +e.slice(5, 7) - 1, +e.slice(8) - off, hour, 0, 0).getTime();
+      if (at > now + 60000) {
+        out.push({ id: 1000 + idn, at, title: 'Son kullanma yaklaşıyor', body: it.name + ': son kullanma ' + (off === 0 ? 'bugün' : off === 1 ? 'yarın' : '2 gün sonra') + '.' });
+        break;
+      }
+    }
+  }
+  return out;
 }
